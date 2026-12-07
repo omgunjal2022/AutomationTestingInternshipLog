@@ -1,0 +1,102 @@
+pipeline {
+    agent any
+
+    options {
+        timeout(time: 60, unit: 'MINUTES')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    parameters {
+        choice(
+            name: 'BROWSER',
+            choices: ['all', 'chromium', 'firefox', 'webkit'],
+            description: 'Playwright browser project to run (matches playwright.config.js)'
+        )
+    }
+
+    environment {
+        CI = 'true'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                script {
+                    inProjectDir {
+                        runCmd('npm ci')
+                    }
+                }
+            }
+        }
+
+        stage('Install Playwright Browsers') {
+            steps {
+                script {
+                    inProjectDir {
+                        if (isUnix()) {
+                            sh 'npx playwright install --with-deps'
+                        } else {
+                            bat 'npx playwright install'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Run Playwright Tests') {
+            steps {
+                script {
+                    def projectFlag = (params.BROWSER && params.BROWSER != 'all') ? " --project=${params.BROWSER}" : ''
+                    inProjectDir {
+                        runCmd("npx playwright test${projectFlag}")
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            script {
+                inProjectDir {
+                    archiveArtifacts artifacts: 'playwright-report/**, test-results/**', allowEmptyArchive: true
+                }
+            }
+
+            // Optional: Uncomment if the Jenkins "HTML Publisher" plugin is installed
+            // publishHTML(target: [
+            //     allowMissing: true,
+            //     alwaysLinkToLastBuild: true,
+            //     keepAll: true,
+            //     reportDir: 'OHRM_POMsimpledesign/playwright-report',
+            //     reportFiles: 'index.html',
+            //     reportName: 'Playwright HTML Report'
+            // ])
+        }
+    }
+}
+
+def inProjectDir(Closure body) {
+    if (fileExists('package.json')) {
+        body()
+    } else {
+        dir('OHRM_POMsimpledesign') {
+            body()
+        }
+    }
+}
+
+def runCmd(String cmd) {
+    if (isUnix()) {
+        sh cmd
+    } else {
+        bat cmd
+    }
+}
